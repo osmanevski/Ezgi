@@ -975,6 +975,16 @@ private fun SettingsScreen(vm: PlayerViewModel, onOpenEq: () -> Unit) {
                 modifier = Modifier.clickable(onClick = onOpenEq),
             )
         }
+        item {
+            val auto by vm.autoRadio.collectAsStateWithLifecycle()
+            ListItem(
+                headlineContent = { Text("Otomatik devam") },
+                supportingContent = { Text("Sıra bitince çalan şarkıya benzeyen şarkılarla devam eder (YouTube Music radyosu, internet gerekir)") },
+                leadingContent = { Icon(Icons.Default.AllInclusive, null, tint = if (auto) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
+                trailingContent = { Switch(checked = auto, onCheckedChange = vm::setAutoRadio) },
+                modifier = Modifier.clickable { vm.setAutoRadio(!auto) },
+            )
+        }
         item { SettingsHeader("Şarkı sözleri") }
         item {
             ListItem(

@@ -242,6 +242,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshRecs(force: Boolean = false) = Recommendations.refresh(force)
 
+    private val _autoRadio = MutableStateFlow(AutoRadio.enabled(app))
+    val autoRadio: StateFlow<Boolean> = _autoRadio.asStateFlow()
+    fun setAutoRadio(on: Boolean) { AutoRadio.setEnabled(getApplication(), on); _autoRadio.value = on }
+
     /**
      * Önerilen şarkıları çal: ilki çözülür çözülmez başlar, gerisi sırayla kuyruğa eklenir.
      * Telefonda olan şarkı dosyadan, olmayan YouTube'dan (ses adresi çalınacağı an çözülür).
@@ -296,16 +300,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun recItem(s: RecSong, lib: List<Song>): MediaItem? =
         SongResolver.local(s, lib)?.toMediaItem() ?: SongResolver.find(s)?.let(::ytItem)
 
-    private fun ytItem(h: SongResolver.Hit): MediaItem {
-        val uri = android.net.Uri.parse("ezgi://yt/${h.video}")
-        return MediaItem.Builder()
-            .setMediaId("yt:${h.video}")
-            .setUri(uri)
-            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(h.title).setArtist(h.artist)
-                .setArtworkUri(h.thumb?.let(android.net.Uri::parse)).setIsPlayable(true).build())
-            .build()
-    }
+    private fun ytItem(h: SongResolver.Hit): MediaItem = ytMediaItem(h)
 
     /** Kart kapağı için: önbellekte yoksa arar (ekranda görünen kartlar için). */
     suspend fun recHit(s: RecSong): SongResolver.Hit? = SongResolver.cached(s) ?: SongResolver.find(s)

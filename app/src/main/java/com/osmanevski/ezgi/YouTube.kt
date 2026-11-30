@@ -73,6 +73,13 @@ object YouTube {
         }
     }
 
+    /** YouTube Music radyosu (RDAMVM): bu şarkıya benzeyen ~25 parça, ilki şarkının kendisi. */
+    suspend fun radio(video: String): List<StreamInfoItem> = withContext(Dispatchers.IO) {
+        ensureInit()
+        org.schabi.newpipe.extractor.playlist.PlaylistInfo.getInfo(ServiceList.YouTube,
+            "https://www.youtube.com/watch?v=$video&list=RDAMVM$video").relatedItems.filterIsInstance<StreamInfoItem>()
+    }
+
     /**
      * En iyi yalnız-ses akışı. M4A (AAC) önce: her telefon çalar ve MediaStore etiketini okur.
      * Opus yalnız M4A yoksa. Dublajlı ses izleri dışarıda.

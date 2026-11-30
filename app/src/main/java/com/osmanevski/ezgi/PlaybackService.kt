@@ -19,6 +19,7 @@ import com.google.common.util.concurrent.ListenableFuture
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var tracker: PlayTracker? = null
+    private var radio: AutoRadio? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -50,6 +51,8 @@ class PlaybackService : MediaSessionService() {
             .build()
         History.init(this)
         tracker = PlayTracker(this, player).also { player.addListener(it) }
+        SongResolver.init(this)
+        radio = AutoRadio(this, player).also { player.addListener(it) } // kuyruk bitince benzer şarkılar
         // Ekolayzer çalar oturumuna bağlanır; oturum değişirse yeniden bağlanır.
         SoundFx.attach(this, player.audioSessionId)
         player.addListener(object : Player.Listener {
@@ -88,6 +91,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         tracker?.release()
+        radio?.release()
         SoundFx.release()
         session?.run {
             player.release()
