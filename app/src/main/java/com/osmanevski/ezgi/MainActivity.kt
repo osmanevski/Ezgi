@@ -2,6 +2,7 @@ package com.osmanevski.ezgi
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.graphics.Color
@@ -23,11 +24,11 @@ class MainActivity : ComponentActivity() {
     private val vm: PlayerViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Uygulama hep koyu: sistem açık temadayken de durum çubuğu simgeleri beyaz kalsın.
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-        )
+        // Çubuk simgeleri uygulamanın temasını izler, sistemin değil: koyu temada beyaz, açıkta koyu.
+        ThemePrefs.init(this)
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        applySystemBars(ThemePrefs.isDark(systemDark))
         super.onCreate(savedInstanceState)
         History.init(this)
 
@@ -36,6 +37,12 @@ class MainActivity : ComponentActivity() {
             else Manifest.permission.READ_EXTERNAL_STORAGE
 
         setContent {
+            val dark = ezgiIsDark()
+            LaunchedEffect(dark) {
+                applySystemBars(dark)
+                // Pencere zemini de temayla: açık temada geçişlerde koyu zemin parlamasın.
+                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (dark) 0xFF121014.toInt() else 0xFFFAF7F3.toInt()))
+            }
             EzgiTheme {
                 var granted by remember { mutableStateOf(isGranted(audioPermission)) }
                 val launcher = rememberLauncherForActivityResult(
@@ -58,6 +65,13 @@ class MainActivity : ComponentActivity() {
                 else PermissionScreen(onAsk = { launcher.launch(arrayOf(audioPermission)) })
             }
         }
+    }
+
+    private fun applySystemBars(dark: Boolean) {
+        val style =
+            if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+            else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
 
     private fun isGranted(p: String) =

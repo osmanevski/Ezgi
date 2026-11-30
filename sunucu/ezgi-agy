@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Ezgi'nin Gemini çağrısı: AGY'yi bubblewrap kutusunda çalıştırır. İstem stdin'den gelir.
+# Kutunun gördüğü: sistem kitaplıkları, ağ için gereken birkaç /etc dosyası, AGY oturum belirteci
+# ve boş bir HOME. /root, /var/lib, /opt, /etc'nin geri kalanı ve Notion/takvim MCP ayarları yok:
+# şarkı adları üçüncü taraf metni, istem enjeksiyonu dosya okumaya dönmesin.
+set -euo pipefail
+AGY=/root/.local/bin/agy
+REAL=/root/.gemini/antigravity-cli
+EV=/var/lib/ezgi-agy
+MODEL="${EZGI_MODEL:-gemini-3.8-flash-high}"
+SCHEMA="${1:?şema dosyası}"
+
+install -d -m 700 "$EV" "$EV/home/.gemini/antigravity-cli" "$EV/home/.gemini/config" "$EV/work"
+cli="$EV/home/.gemini/antigravity-cli"
+# Belirteç ve kurulum kimliği gerçek yerinden bağlanır (yenileme ortak dosyaya yazılsın).
+touch "$cli/antigravity-oauth-token" "$cli/installation_id"
+cat > "$cli/settings.json" <<'JSON'
+{
+  "enableTelemetry": false,
+  "permissions": {
+    "allow": [],
+    "deny": ["read_file(*)", "write_file(*)", "command(*)", "mcp(*)"]
+  },
+  "trustedWorkspaces": ["/work"]
+}
+JSON
+echo '{}' > "$EV/home/.gemini/config/hooks.json"
+echo '{"mcpServers":{}}' > "$EV/home/.gemini/config/mcp_config.json"
+cp "$SCHEMA" "$EV/work/sema.json"
+
+ETC=()
+for f in resolv.conf hosts nsswitch.conf passwd group localtime ssl ca-certificates host.conf gai.conf; do
+  [ -e "/etc/$f" ] && ETC+=(--ro-bind "/etc/$f" "/etc/$f")
+done
+
+exec flock -w 1800 /run/lock/notion-agent-global.lock \
+  bwrap --die-with-parent --unshare-pid --unshare-ipc --unshare-uts \
+  --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/sbin /sbin \
+  "${ETC[@]}" \
+  --proc /proc --dev /dev --tmpfs /tmp \
+  --bind "$EV/home" /root \
+  --bind "$REAL/antigravity-oauth-token" /root/.gemini/antigravity-cli/antigravity-oauth-token \
+  --ro-bind "$REAL/installation_id" /root/.gemini/antigravity-cli/installation_id \
+  --ro-bind "$AGY" /opt/agy \
+  --bind "$EV/work" /work --chdir /work \
+  --setenv HOME /root \
+  /opt/agy -p "$(cat)" --model "$MODEL" --json-schema /work/sema.json --output-format json \
+    --disable-slash-commands --print-timeout 8m0s

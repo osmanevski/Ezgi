@@ -153,6 +153,13 @@ object History {
         return kur to key
     }
 
+    /** Önerileri almak için kimlik; yalnız paylaşım açıksa (sunucuda veri de yalnız o zaman var). */
+    fun authHeader(): String? {
+        if (!::app.isInitialized || _sharing.value != true) return null
+        val (kur, key) = identity()
+        return "Bearer $kur.$key"
+    }
+
     fun installId(): String? = if (::app.isInitialized) prefs().getString("kurulum", null) else null
 
     private fun refreshCounts() {

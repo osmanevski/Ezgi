@@ -8,6 +8,7 @@ IP adresi saklanmaz. Uygulama yalnız kullanıcı "paylaş" dediyse gönderir.
 
   POST /v1/olaylar      {"surum": "1.6", "olaylar": [ {...}, ... ]}  → {"alinan": n}
   GET  /v1/olaylar?sonra=SEQ  bu kurulumun (ileride hesabın) olayları, eşitleme için
+  GET  /v1/oneriler     Gemini'nin bu kurulum için ürettiği mixler ve Önerilen bölümleri (ezgi_oneri.py)
   GET  /v1/saglik
 """
 import hashlib, hmac, json, os, re, sqlite3, threading, time
@@ -46,6 +47,10 @@ CREATE TABLE IF NOT EXISTS olaylar (
 CREATE INDEX IF NOT EXISTS olaylar_kurulum ON olaylar(kurulum, seq);
 CREATE INDEX IF NOT EXISTS olaylar_zaman ON olaylar(zaman);
 CREATE TABLE IF NOT EXISTS oturumlar (token_hash TEXT PRIMARY KEY, son INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS oneriler (       -- ezgi_oneri.py (Gemini) yazar
+  kurulum TEXT PRIMARY KEY, uretildi INTEGER NOT NULL, son_seq INTEGER NOT NULL,
+  veri TEXT NOT NULL, sure_sn REAL, hata TEXT
+);
 """
 HERE = os.path.dirname(os.path.abspath(__file__))
 PANEL_HTML = os.path.join(HERE, "panel.html")
@@ -198,6 +203,14 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, panel_data(parse_qs(u.query).get("kurulum", [None])[0]))
         if u.path == "/v1/saglik":
             return self.send(200, {"durum": "iyi"})
+        if u.path == "/v1/oneriler":
+            kur = self.auth()
+            if not kur:
+                return self.send(403, {"hata": "kimlik"})
+            if limited("o:" + kur):
+                return self.send(429, {"hata": "yavaş"})
+            row = db().execute("SELECT veri FROM oneriler WHERE kurulum=? AND uretildi>0", (kur,)).fetchone()
+            return self.send(200, {"oneri": json.loads(row[0]) if row else None})
         if u.path == "/v1/olaylar":
             kur = self.auth()
             if not kur:
@@ -322,7 +335,9 @@ def panel_data(kurulum=None):
         f" AND zaman>=? GROUP BY g ORDER BY g", args + [otuz])]
     return {"kurulumlar": kur, "son": son, "sarki_30": top("baslik || ' — ' || sanatci", True),
             "sarki_tum": top("baslik || ' — ' || sanatci", False), "sanatci_30": top("sanatci", True),
-            "gunluk": gunluk, "indirmeler": github_downloads(), "secili": kurulum}
+            "gunluk": gunluk, "indirmeler": github_downloads(), "secili": kurulum,
+            "oneriler": [dict(zip(["kurulum", "uretildi", "sure_sn", "hata"], r)) for r in
+                         c.execute("SELECT kurulum, uretildi, sure_sn, hata FROM oneriler")]}
 
 
 def main():

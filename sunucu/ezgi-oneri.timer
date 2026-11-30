@@ -1,0 +1,11 @@
+# Üç saatte bir bakar; ezgi_oneri.py yeni dinleme yoksa ya da son üretim 12 saatten tazeyse hiçbir şey yapmaz.
+[Unit]
+Description=Ezgi onerileri zamanlayicisi
+
+[Timer]
+OnCalendar=*-*-* 02,05,08,11,14,17,20,23:40
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

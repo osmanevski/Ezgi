@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -26,7 +27,18 @@ class PlaybackService : MediaSessionService() {
             .setUserAgent(YouTube.USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(ResolvingDataSource.Factory(DefaultDataSource.Factory(this, http)) { spec ->
+                // Önerilen şarkılar kuyruğa "ezgi://yt/<video>" olarak girer; ses adresi yalnız çalınacağı an
+                // çözülür (adresler birkaç saatte eskir, 20 şarkıyı baştan çözmek de başlamayı geciktirir).
+                val u = spec.uri
+                if (u.scheme == "ezgi" && u.host == "yt") {
+                    val id = u.lastPathSegment ?: throw java.io.IOException("kimlik yok")
+                    val url = StreamCache.get(id) ?: try {
+                        kotlinx.coroutines.runBlocking { YouTube.bestAudio(id) }.url.also { StreamCache.put(id, it) }
+                    } catch (e: Exception) { throw java.io.IOException("YouTube akışı açılamadı", e) }
+                    spec.withUri(android.net.Uri.parse(url))
+                } else spec
+            }))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)

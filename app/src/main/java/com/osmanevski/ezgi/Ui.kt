@@ -25,6 +25,7 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -75,23 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private val Amber = Color(0xFFF2B66D)
 private val TR = Locale.forLanguageTag("tr")
-
-@Composable
-fun EzgiTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Amber,
-            onPrimary = Color(0xFF2A1A05),
-            background = Color(0xFF121014),
-            surface = Color(0xFF121014),
-            surfaceContainer = Color(0xFF1C1920),
-            surfaceContainerHigh = Color(0xFF25212A),
-        ),
-        content = content,
-    )
-}
 
 @Composable
 fun PermissionScreen(onAsk: () -> Unit) {
@@ -101,7 +86,7 @@ fun PermissionScreen(onAsk: () -> Unit) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(Icons.Default.MusicNote, null, Modifier.size(64.dp), tint = Amber)
+            Icon(Icons.Default.MusicNote, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(16.dp))
             Text("Telefondaki şarkıları görmek için müzik izni gerekiyor.", style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(24.dp))
@@ -130,7 +115,10 @@ fun EzgiApp(vm: PlayerViewModel) {
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // 4 = Önerilen (çubukta ilk). Gemini'nin önerisi varsa açılış orası, yoksa Şarkılar.
+    var tab by rememberSaveable { mutableIntStateOf(if (vm.recFeed.value?.mixler.isNullOrEmpty()) 0 else 4) }
+    var openMixId by rememberSaveable { mutableStateOf<String?>(null) }
+    val recFeed by vm.recFeed.collectAsStateWithLifecycle()
     var openListId by rememberSaveable { mutableStateOf<String?>(null) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     var addTarget by remember { mutableStateOf<Song?>(null) }
@@ -144,6 +132,7 @@ fun EzgiApp(vm: PlayerViewModel) {
 
     BackHandler(enabled = playerOpen) { playerOpen = false }
     BackHandler(enabled = !playerOpen && openListId != null) { openListId = null }
+    BackHandler(enabled = !playerOpen && tab == 4 && openMixId != null) { openMixId = null }
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -151,6 +140,10 @@ fun EzgiApp(vm: PlayerViewModel) {
                 Column {
                     if (now.key != null) MiniPlayer(now, vm::togglePlay, vm::next) { playerOpen = true }
                     NavigationBar {
+                        NavigationBarItem(
+                            selected = tab == 4, onClick = { tab = 4; openMixId = null },
+                            icon = { Icon(Icons.Default.AutoAwesome, null) }, label = { Text("Önerilen") },
+                        )
                         NavigationBarItem(
                             selected = tab == 0, onClick = { tab = 0; openListId = null },
                             icon = { Icon(Icons.Default.MusicNote, null) }, label = { Text("Şarkılar") },
@@ -173,7 +166,10 @@ fun EzgiApp(vm: PlayerViewModel) {
         ) { pad ->
             Box(Modifier.padding(pad)) {
                 val openList = playlists.firstOrNull { it.id == openListId }
+                val openMix = recFeed?.mixler?.firstOrNull { it.id == openMixId }
                 when {
+                    tab == 4 && openMix != null -> MixDetail(openMix, vm, onBack = { openMixId = null })
+                    tab == 4 -> HomeScreen(vm, onOpenMix = { openMixId = it }, onOpenSettings = { tab = 3 })
                     tab == 2 -> DownloadScreen(vm)
                     tab == 3 -> SettingsScreen(vm, onOpenEq = { eqOpen = true })
                     tab == 0 -> SongsScreen(sortedSongs, loading, now.songId, vm::reloadLibrary,
@@ -306,8 +302,8 @@ private fun SortButton(mode: SortMode, onSort: (SortMode) -> Unit, onEdit: () ->
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             SortMode.entries.forEach { m ->
                 DropdownMenuItem(
-                    text = { Text(m.label, color = if (m == mode) Amber else MaterialTheme.colorScheme.onSurface) },
-                    trailingIcon = { if (m == mode) Icon(Icons.Default.Check, null, tint = Amber) },
+                    text = { Text(m.label, color = if (m == mode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
+                    trailingIcon = { if (m == mode) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary) },
                     onClick = { onSort(m); open = false },
                 )
             }
@@ -357,7 +353,7 @@ private fun OrderEditor(songs: List<Song>, currentId: Long?, onDone: (List<Long>
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    color = if (s.id == currentId) Amber else MaterialTheme.colorScheme.onSurface)
+                                    color = if (s.id == currentId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                                 Text(s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -400,7 +396,7 @@ private fun SongRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (current) Amber else MaterialTheme.colorScheme.onSurface,
+                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal)
             Text("${song.artist} · ${formatTime(song.durationMs)}", maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -477,7 +473,7 @@ private fun HitRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(hit.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (playing) Amber else MaterialTheme.colorScheme.onSurface)
+                color = if (playing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
             val sub = when {
                 opening -> "Açılıyor…"
                 state is DlState.Failed -> state.reason
@@ -488,7 +484,7 @@ private fun HitRow(
             Text(sub, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                 color = when {
                     state is DlState.Failed -> MaterialTheme.colorScheme.error
-                    doneId != null -> Amber
+                    doneId != null -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 })
         }
@@ -497,7 +493,7 @@ private fun HitRow(
                 state is DlState.Running ->
                     if (state.progress < 0) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
                     else CircularProgressIndicator(progress = { state.progress }, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
-                doneId != null -> Icon(Icons.Default.CheckCircle, "İndirildi", tint = Amber)
+                doneId != null -> Icon(Icons.Default.CheckCircle, "İndirildi", tint = MaterialTheme.colorScheme.primary)
                 state is DlState.Failed -> IconButton(onClick = onDownload) { Icon(Icons.Default.Refresh, "Tekrar dene") }
                 else -> IconButton(onClick = onDownload) { Icon(Icons.Default.Download, "İndir") }
             }
@@ -508,7 +504,7 @@ private fun HitRow(
 private object RemoteCache { val bitmaps = LruCache<String, Bitmap>(60) }
 
 @Composable
-private fun RemoteImage(url: String?, size: Dp, corner: Dp = 8.dp) {
+internal fun RemoteImage(url: String?, size: Dp, corner: Dp = 8.dp) {
     val img by produceState(url?.let { RemoteCache.bitmaps.get(it) }, url) {
         if (value != null || url == null) return@produceState
         value = withContext(Dispatchers.IO) {
@@ -549,7 +545,7 @@ private fun PlaylistsScreen(playlists: List<Playlist>, onOpen: (Playlist) -> Uni
                     supportingContent = { Text("${p.songIds.size} şarkı") },
                     leadingContent = {
                         Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh), Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = Amber)
+                            Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
                         }
                     },
                     modifier = Modifier.clickable { onOpen(p) },
@@ -629,7 +625,7 @@ private fun AddToPlaylistDialog(
                     ListItem(
                         headlineContent = { Text(p.name) },
                         supportingContent = { Text(if (inside) "Zaten listede" else "${p.songIds.size} şarkı") },
-                        trailingContent = { if (inside) Icon(Icons.Default.Check, null, tint = Amber) },
+                        trailingContent = { if (inside) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary) },
                         modifier = Modifier.clickable(enabled = !inside) { onPick(p) },
                     )
                 }
@@ -658,7 +654,7 @@ private fun MiniPlayer(now: NowPlaying, onToggle: () -> Unit, onNext: () -> Unit
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.clickable(onClick = onOpen)) {
         Column {
             val progress = if (now.durationMs > 0) now.positionMs.toFloat() / now.durationMs else 0f
-            LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth().height(2.dp), color = Amber, trackColor = Color.Transparent)
+            LinearProgressIndicator(progress = { progress }, Modifier.fillMaxWidth().height(2.dp), color = MaterialTheme.colorScheme.primary, trackColor = Color.Transparent)
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 NowArtwork(now, 44.dp)
                 Spacer(Modifier.width(12.dp))
@@ -699,7 +695,7 @@ private fun FullPlayer(now: NowPlaying, vm: PlayerViewModel, onClose: () -> Unit
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { eqOpen = true }, modifier = Modifier.offset(x = 12.dp)) {
                     Icon(Icons.Default.Equalizer, "Ekolayzer",
-                        tint = if (eqOn.enabled) Amber else MaterialTheme.colorScheme.onSurfaceVariant)
+                        tint = if (eqOn.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (showLyrics && now.key != null) {
@@ -719,7 +715,7 @@ private fun FullPlayer(now: NowPlaying, vm: PlayerViewModel, onClose: () -> Unit
                 value = dragging ?: (now.positionMs.toFloat() / dur).coerceIn(0f, 1f),
                 onValueChange = { dragging = it },
                 onValueChangeFinished = { dragging?.let { vm.seekTo((it * dur).toLong()) }; dragging = null },
-                colors = SliderDefaults.colors(thumbColor = Amber, activeTrackColor = Amber),
+                colors = SliderDefaults.colors(thumbColor = MaterialTheme.colorScheme.primary, activeTrackColor = MaterialTheme.colorScheme.primary),
             )
             Row(Modifier.fillMaxWidth()) {
                 val shownPos = dragging?.let { (it * dur).toLong() } ?: now.positionMs
@@ -729,7 +725,7 @@ private fun FullPlayer(now: NowPlaying, vm: PlayerViewModel, onClose: () -> Unit
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = vm::toggleShuffle) {
-                    Icon(Icons.Default.Shuffle, "Karışık", tint = if (now.shuffle) Amber else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Default.Shuffle, "Karışık", tint = if (now.shuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(onClick = vm::previous, modifier = Modifier.size(56.dp)) { Icon(Icons.Default.SkipPrevious, "Önceki", Modifier.size(36.dp)) }
                 FilledIconButton(onClick = vm::togglePlay, modifier = Modifier.size(72.dp)) {
@@ -745,7 +741,7 @@ private fun FullPlayer(now: NowPlaying, vm: PlayerViewModel, onClose: () -> Unit
                         Player.REPEAT_MODE_ALL -> Icons.Default.Repeat to true
                         else -> Icons.Default.Repeat to false
                     }
-                    Icon(icon, "Tekrar", tint = if (on) Amber else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(icon, "Tekrar", tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -768,7 +764,7 @@ private sealed interface LyricsUi {
     data class Done(val lyrics: Lyrics) : LyricsUi
 }
 
-/** Zamanlı sözlerde çalan satır ortada ve altın renkte; satıra dokununca oraya atlar. */
+/** Zamanlı sözlerde çalan satır ortada ve vurgu renginde; satıra dokununca oraya atlar. */
 @Composable
 private fun LyricsPanel(now: NowPlaying, vm: PlayerViewModel, modifier: Modifier) {
     val context = LocalContext.current
@@ -784,7 +780,7 @@ private fun LyricsPanel(now: NowPlaying, vm: PlayerViewModel, modifier: Modifier
     }
     Box(modifier, contentAlignment = Alignment.Center) {
         when (val u = ui) {
-            LyricsUi.Loading -> CircularProgressIndicator(color = Amber)
+            LyricsUi.Loading -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             LyricsUi.Offline -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Sözler için internet gerekiyor.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { retry++ }) { Text("Tekrar dene") }
@@ -814,7 +810,7 @@ private fun SyncedLyrics(lines: List<LyricLine>, positionMs: Long, onSeek: (Long
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = if (i == current) FontWeight.Bold else FontWeight.SemiBold,
                 color = when {
-                    i == current -> Amber
+                    i == current -> MaterialTheme.colorScheme.primary
                     i < current -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
@@ -854,7 +850,7 @@ private fun EqualizerPage(onBack: () -> Unit) {
                                 .padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Ekolayzer", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                                 Switch(checked = st.enabled, onCheckedChange = SoundFx::setEnabled,
-                                    colors = SwitchDefaults.colors(checkedTrackColor = Amber))
+                                    colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary))
                             }
                         }
                         if (st.preset < 0) item { PresetRow("Özel", selected = true) {} }
@@ -873,8 +869,8 @@ private fun PresetRow(name: String, selected: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
-            color = if (selected) Amber else MaterialTheme.colorScheme.onSurface)
-        if (selected) Icon(Icons.Default.Check, null, tint = Amber)
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+        if (selected) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -885,9 +881,10 @@ private fun EqGraph(st: EqState, modifier: Modifier) {
     if (n == 0) return
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-    val valueStyle = MaterialTheme.typography.labelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold)
+    val valueStyle = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+    val knob = MaterialTheme.colorScheme.onSurface
     val grid = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-    val line = if (st.enabled) Amber else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+    val line = if (st.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
     var active by remember { mutableIntStateOf(-1) }
     val stNow by rememberUpdatedState(st)
     val density = LocalDensity.current
@@ -935,7 +932,7 @@ private fun EqGraph(st: EqState, modifier: Modifier) {
         drawPath(fill, Brush.verticalGradient(listOf(line.copy(alpha = 0.45f), line.copy(alpha = 0.03f)), startY = padTop, endY = plotBottom))
         drawPath(curve, line, style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         pts.forEachIndexed { i, p ->
-            drawCircle(Color.White, radius = (if (i == active) 13 else 10).dp.toPx(), center = p)
+            drawCircle(knob, radius = (if (i == active) 13 else 10).dp.toPx(), center = p)
             if (i == active) {
                 val t = measurer.measure(db(st.bands[i].levelMb), valueStyle)
                 drawText(t, topLeft = Offset(p.x - t.size.width / 2, (p.y - 22.dp.toPx() - t.size.height).coerceAtLeast(0f)))
@@ -964,6 +961,8 @@ private fun SettingsScreen(vm: PlayerViewModel, onOpenEq: () -> Unit) {
                 modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp))
         }
         item { SettingsHeader("Görünüm") }
+        item { ThemeModePicker() }
+        item { AccentPicker() }
         item { IconPicker() }
         item { SettingsHeader("Ses") }
         item {
@@ -971,7 +970,7 @@ private fun SettingsScreen(vm: PlayerViewModel, onOpenEq: () -> Unit) {
             ListItem(
                 headlineContent = { Text("Ekolayzer") },
                 supportingContent = { Text(if (eq.enabled) "Açık · $presetName" else "Kapalı") },
-                leadingContent = { Icon(Icons.Default.Equalizer, null, tint = if (eq.enabled) Amber else MaterialTheme.colorScheme.onSurfaceVariant) },
+                leadingContent = { Icon(Icons.Default.Equalizer, null, tint = if (eq.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
                 trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                 modifier = Modifier.clickable(onClick = onOpenEq),
             )
@@ -980,7 +979,7 @@ private fun SettingsScreen(vm: PlayerViewModel, onOpenEq: () -> Unit) {
         item {
             ListItem(
                 headlineContent = { Text("Sözler nerede?") },
-                supportingContent = { Text("Çalan şarkıyı aç (alttaki küçük çalara dokun), kontrollerin altındaki Sözler düğmesine bas. Çalan satır altın renkte; bir satıra dokununca şarkı oraya atlar.") },
+                supportingContent = { Text("Çalan şarkıyı aç (alttaki küçük çalara dokun), kontrollerin altındaki Sözler düğmesine bas. Çalan satır vurgu renginde; bir satıra dokununca şarkı oraya atlar.") },
                 leadingContent = { Icon(Icons.Default.Lyrics, null) },
             )
         }
@@ -1009,7 +1008,7 @@ private fun SettingsScreen(vm: PlayerViewModel, onOpenEq: () -> Unit) {
                 supportingContent = { Text(note ?: "Açılışta kendiliğinden bakılır") },
                 leadingContent = { Icon(Icons.Default.SystemUpdate, null) },
                 trailingContent = {
-                    if (checking) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp, color = Amber)
+                    if (checking) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.primary)
                     else FilledTonalButton(onClick = { vm.checkUpdate(manual = true) }) { Text("Denetle") }
                 },
             )
@@ -1030,6 +1029,50 @@ private fun SettingsScreen(vm: PlayerViewModel, onOpenEq: () -> Unit) {
             Text("Arama ve indirme YouTube Music'ten (NewPipeExtractor), sözler LRCLIB'den. Reklam yok, hesap yok.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+        }
+    }
+}
+
+/** Tema kipi: Sistem / Koyu / Açık; seçim anında uygulanır, "ayarlar"da saklanır. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ThemeModePicker() {
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text("Tema", style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(12.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            ThemeMode.entries.forEachIndexed { i, m ->
+                SegmentedButton(
+                    selected = ThemePrefs.mode == m,
+                    onClick = { ThemePrefs.selectMode(m) },
+                    shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
+                ) { Text(m.label) }
+            }
+        }
+    }
+}
+
+/** Vurgu rengi daireleri; her daire o anki zemine uygun tonda, seçilide onay işareti. */
+@Composable
+private fun AccentPicker() {
+    val dark = ezgiIsDark()
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text("Vurgu rengi", style = MaterialTheme.typography.bodyLarge)
+        Text(ThemePrefs.accent.label, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Accent.entries.forEach { a ->
+                val on = a == ThemePrefs.accent
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(a.tone(dark))
+                        .then(if (on) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                        .clickable(onClickLabel = a.label) { ThemePrefs.selectAccent(a) },
+                    Alignment.Center,
+                ) {
+                    if (on) Icon(Icons.Default.Check, a.label, Modifier.size(22.dp), tint = if (dark) a.onDark else a.onLight)
+                }
+            }
         }
     }
 }
@@ -1059,7 +1102,7 @@ private fun IconPicker() {
                 ) {
                     Box(
                         Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)
-                            .then(if (on) Modifier.border(2.dp, Amber, RoundedCornerShape(14.dp)) else Modifier),
+                            .then(if (on) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)) else Modifier),
                         Alignment.Center,
                     ) {
                         // Ön katman 108 birimlik tuvalde; görünen orta 72'lik kısım için büyüt.
@@ -1068,7 +1111,7 @@ private fun IconPicker() {
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(icon.label, style = MaterialTheme.typography.labelSmall,
-                        color = if (on) Amber else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -1077,7 +1120,7 @@ private fun IconPicker() {
 
 @Composable
 private fun SettingsHeader(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge, color = Amber,
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 4.dp))
 }
 
@@ -1085,8 +1128,9 @@ private fun SettingsHeader(text: String) {
 
 private const val SHARING_TEXT =
     "Ezgi hangi şarkıyı ne kadar dinlediğini ve ne indirdiğini telefonda kaydeder. İzin verirsen bunlar " +
-        "Osman'ın sunucusuna (osmanevski.com) da gider: yıl sonu özeti, akıllı mix ve ileride başka cihazlarla " +
-        "eşitleme için. Giden yalnız şarkı adı, sanatçı, ne kadar dinlendiği ve zaman; telefon bilgisi, konum, " +
+        "Osman'ın sunucusuna (osmanevski.com) da gider: yıl sonu özeti, sana özel mixler ve öneriler, ileride başka " +
+        "cihazlarla eşitleme için. Mixleri Google'ın Gemini yapay zekâsı hazırlar; ona yalnız şarkı ve sanatçı adları " +
+        "ile dinleme sayıları gider, kim olduğun gitmez. Giden yalnız şarkı adı, sanatçı, ne kadar dinlendiği ve zaman; telefon bilgisi, konum, " +
         "IP adresi gitmez ya da saklanmaz. Ayarlar'dan istediğin an kapatabilirsin."
 
 /** İlk açılışta bir kez sorar; cevap Ayarlar'dan değiştirilebilir. */
@@ -1096,7 +1140,7 @@ private fun SharingDialog() {
     if (sharing != null) return
     AlertDialog(
         onDismissRequest = {},
-        icon = { Icon(Icons.Default.Insights, null, tint = Amber) },
+        icon = { Icon(Icons.Default.Insights, null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Dinlemelerin paylaşılsın mı?") },
         text = { Text(SHARING_TEXT, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = { Button(onClick = { History.setSharing(true) }) { Text("Paylaş") } },
@@ -1119,10 +1163,10 @@ private fun HistorySettings() {
                 else -> "$total kayıt yalnız bu telefonda"
             })
         },
-        leadingContent = { Icon(Icons.Default.Insights, null, tint = if (sharing == true) Amber else MaterialTheme.colorScheme.onSurfaceVariant) },
+        leadingContent = { Icon(Icons.Default.Insights, null, tint = if (sharing == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) },
         trailingContent = {
             Switch(checked = sharing == true, onCheckedChange = History::setSharing,
-                colors = SwitchDefaults.colors(checkedTrackColor = Amber))
+                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary))
         },
     )
     Text(SHARING_TEXT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1144,7 +1188,7 @@ private fun UpdateDialog(vm: PlayerViewModel) {
     val busy = st is UpdateState.Downloading
     AlertDialog(
         onDismissRequest = { if (!busy) vm.dismissUpdate() },
-        icon = { Icon(Icons.Default.SystemUpdate, null, tint = Amber) },
+        icon = { Icon(Icons.Default.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Yeni sürüm: ${rel.version}") },
         text = {
             Column {
@@ -1158,8 +1202,8 @@ private fun UpdateDialog(vm: PlayerViewModel) {
                 when (val s = st) {
                     is UpdateState.Downloading -> {
                         Spacer(Modifier.height(16.dp))
-                        if (s.progress < 0) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Amber)
-                        else LinearProgressIndicator({ s.progress }, Modifier.fillMaxWidth(), color = Amber)
+                        if (s.progress < 0) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
+                        else LinearProgressIndicator({ s.progress }, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
                     }
                     is UpdateState.Ready -> {
                         Spacer(Modifier.height(12.dp))

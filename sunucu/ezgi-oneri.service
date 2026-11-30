@@ -1,0 +1,12 @@
+# /etc/systemd/system/ezgi-oneri.service — Ezgi akıllı mix/öneri üretimi (Gemini, AGY kutuda)
+[Unit]
+Description=Ezgi onerileri (Gemini)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/ezgi/ezgi_oneri.py
+Environment=EZGI_DB=/var/lib/ezgi/ezgi.db
+Nice=10
+TimeoutStartSec=2h

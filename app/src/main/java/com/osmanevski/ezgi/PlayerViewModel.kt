@@ -10,6 +10,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -149,6 +150,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { _playlists.value = store.load() }
         viewModelScope.launch { _customOrder.value = orderStore.loadOrder() }
         checkUpdate()
+        Recommendations.init(app)
+        Recommendations.refresh()
         viewModelScope.launch {
             val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
             val c = MediaController.Builder(app, token).buildAsync().await()
@@ -197,6 +200,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /** İndirmeden dinle: en iyi ses akışı doğrudan çalara verilir. Adres birkaç saat geçerli. */
     fun stream(hit: SearchHit) {
         val c = controller ?: return
+        recJob?.cancel()
         viewModelScope.launch {
             _opening.value = hit.url
             runCatching { YouTube.bestAudio(hit.url) }
@@ -225,6 +229,89 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             _opening.value = null
         }
     }
+
+    // ---- öneriler (Gemini) ----
+
+    val recFeed = Recommendations.feed
+    val recLoading = Recommendations.loading
+
+    /** Açılmakta olan mix ya da şarkı (satırda/kartta "açılıyor" göstermek için). */
+    private val _recOpening = MutableStateFlow<String?>(null)
+    val recOpening: StateFlow<String?> = _recOpening.asStateFlow()
+    private var recJob: Job? = null
+
+    fun refreshRecs(force: Boolean = false) = Recommendations.refresh(force)
+
+    /**
+     * Önerilen şarkıları çal: ilki çözülür çözülmez başlar, gerisi sırayla kuyruğa eklenir.
+     * Telefonda olan şarkı dosyadan, olmayan YouTube'dan (ses adresi çalınacağı an çözülür).
+     */
+    fun playRecs(list: List<RecSong>, start: Int = 0, shuffle: Boolean = false, tag: String? = null) {
+        val c = controller ?: return
+        if (list.isEmpty()) return
+        val order = if (shuffle) list.shuffled() else list.drop(start.coerceIn(list.indices))
+        recJob?.cancel()
+        val myTag = tag ?: order.first().let { SongResolver.key(it.baslik, it.sanatci) }
+        recJob = viewModelScope.launch {
+          val scope = this
+          try {
+            _recOpening.value = myTag
+            val lib = _songs.value
+            // Hepsi paralel aranır (en çok 3 aynı anda), sırayla eklenir.
+            val jobs = order.map { s -> scope.async { recItem(s, lib) } }
+            var started = false
+            for (j in jobs) {
+                val item = j.await() ?: continue
+                if (!started) {
+                    c.shuffleModeEnabled = false
+                    c.setMediaItem(item); c.prepare(); c.play()
+                    started = true
+                    _recOpening.value = null
+                } else c.addMediaItem(item)
+            }
+            if (!started) toast("Şarkılar bulunamadı, interneti kontrol et")
+          } finally { _recOpening.compareAndSet(myTag, null) }
+        }
+    }
+
+    /** Sanatçı kartı: YouTube Music'te o sanatçının şarkıları. */
+    fun playArtist(name: String) {
+        val c = controller ?: return
+        recJob?.cancel()
+        val myTag = "sanatci:$name"
+        recJob = viewModelScope.launch {
+          try {
+            _recOpening.value = myTag
+            val a = SongResolver.norm(name)
+            val hits = runCatching { YouTube.search(name, songsOnly = true) }.getOrDefault(emptyList())
+            val mine = hits.filter { SongResolver.norm(it.artist).let { x -> x.isNotEmpty() && (x.contains(a) || a.contains(x)) } }
+                .ifEmpty { hits }
+            val items = mine.take(20).mapNotNull { h -> videoId(h.url)?.let { ytItem(SongResolver.Hit(it, h.title, h.artist, h.thumbnail)) } }
+            if (items.isEmpty()) toast("Bu sanatçı açılamadı, interneti kontrol et")
+            else { c.shuffleModeEnabled = false; c.setMediaItems(items, 0, 0L); c.prepare(); c.play() }
+          } finally { _recOpening.compareAndSet(myTag, null) }
+        }
+    }
+
+    private suspend fun recItem(s: RecSong, lib: List<Song>): MediaItem? =
+        SongResolver.local(s, lib)?.toMediaItem() ?: SongResolver.find(s)?.let(::ytItem)
+
+    private fun ytItem(h: SongResolver.Hit): MediaItem {
+        val uri = android.net.Uri.parse("ezgi://yt/${h.video}")
+        return MediaItem.Builder()
+            .setMediaId("yt:${h.video}")
+            .setUri(uri)
+            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(h.title).setArtist(h.artist)
+                .setArtworkUri(h.thumb?.let(android.net.Uri::parse)).setIsPlayable(true).build())
+            .build()
+    }
+
+    /** Kart kapağı için: önbellekte yoksa arar (ekranda görünen kartlar için). */
+    suspend fun recHit(s: RecSong): SongResolver.Hit? = SongResolver.cached(s) ?: SongResolver.find(s)
+
+    private fun toast(t: String) =
+        android.widget.Toast.makeText(getApplication(), t, android.widget.Toast.LENGTH_SHORT).show()
 
     // ---- silme ----
 
@@ -288,6 +375,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun play(queue: List<Song>, startIndex: Int, shuffle: Boolean = false) {
         val c = controller ?: return
+        recJob?.cancel()
         if (queue.isEmpty()) return
         c.shuffleModeEnabled = shuffle
         val start = if (shuffle) queue.indices.random() else startIndex.coerceIn(queue.indices)
