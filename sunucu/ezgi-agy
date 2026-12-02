@@ -7,7 +7,8 @@ set -euo pipefail
 AGY=/root/.local/bin/agy
 REAL=/root/.gemini/antigravity-cli
 EV=/var/lib/ezgi-agy
-MODEL="${EZGI_MODEL:-gemini-3.8-flash-high}"
+# Model ezgi_oneri.py'den gelir (tek kaynak); elle çalıştırırken EZGI_MODEL=… ver.
+MODEL="${EZGI_MODEL:?EZGI_MODEL gerekli (ör. gemini-4-hydrogen-high; geçerliler: agy models)}"
 SCHEMA="${1:?şema dosyası}"
 
 install -d -m 700 "$EV" "$EV/home/.gemini/antigravity-cli" "$EV/home/.gemini/config" "$EV/work"

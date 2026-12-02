@@ -18,6 +18,9 @@ from datetime import datetime, timedelta, timezone
 
 DB = os.environ.get("EZGI_DB", "/var/lib/ezgi/ezgi.db")
 AGY = os.environ.get("EZGI_AGY", "/usr/local/sbin/ezgi-agy")
+# AGY model kimliği; geçerli olanlar sunucuda `agy models` ile görülür. Yedek model yok: kimlik
+# listeden düşerse üretim açık bir "model listede yok" hatasıyla durur (bkz. agy_hatasi).
+MODEL = os.environ.get("EZGI_MODEL", "gemini-4-hydrogen-high")
 TR = timezone(timedelta(hours=3))
 GUN = 86400_000
 MIN_DINLEME = 10          # bundan az dinlemesi olan kurulum için üretme
@@ -256,6 +259,33 @@ def istem(c, kur):
                         dilim=dilim(simdi.hour), veri=json.dumps(veri, ensure_ascii=False))
 
 
+class AgyHatasi(Exception):
+    pass
+
+
+def agy_hatasi(r):
+    """AGY çıktısını oku; başarı değilse anlaşılır bir AgyHatasi fırlat, başarıysa yanıtı döndür.
+
+    Başsız AGY izin soramaz: reddedilen işlem status=SUCCESS ama boş yanıt ve denied_actions ile
+    dönebilir. Bu başarı sayılmaz."""
+    try:
+        out = json.loads(r.stdout)
+    except ValueError:
+        raise AgyHatasi(f"AGY JSON vermedi (rc={r.returncode}): {r.stderr.strip()[:300]}")
+    err = str(out.get("error") or "")
+    if "not recognized as a known model" in err:
+        raise AgyHatasi(f"model '{MODEL}' AGY listesinde yok; sunucuda `agy models` ile geçerli bir "
+                        f"kimlik seçip EZGI_MODEL'i güncelle")
+    if out.get("status") != "SUCCESS":
+        raise AgyHatasi(f"AGY status={out.get('status')} rc={r.returncode}: {err.splitlines()[0] if err else ''}"[:300])
+    if out.get("denied_actions"):
+        raise AgyHatasi(f"AGY işlemi reddedildi: {json.dumps(out['denied_actions'], ensure_ascii=False)[:300]}")
+    yanit = out.get("structured_output") or (json.loads(out["response"]) if (out.get("response") or "").strip() else None)
+    if not yanit:
+        raise AgyHatasi("AGY boş yanıt döndü")
+    return yanit
+
+
 def uret(c, kur, son_seq):
     p = istem(c, kur)
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
@@ -263,16 +293,15 @@ def uret(c, kur, son_seq):
         sema = f.name
     t0 = time.time()
     try:
-        r = subprocess.run([AGY, sema], input=p, capture_output=True, text=True, timeout=1800)
+        r = subprocess.run([AGY, sema], input=p, capture_output=True, text=True, timeout=1800,
+                           env={**os.environ, "EZGI_MODEL": MODEL})
     finally:
         os.unlink(sema)
     sure = time.time() - t0
     try:
-        out = json.loads(r.stdout)
-        assert out.get("status") == "SUCCESS", out.get("status")
-        veri = dogrula(out.get("structured_output") or json.loads(out["response"]))
+        veri = dogrula(agy_hatasi(r))
     except Exception as e:
-        hata = f"{type(e).__name__}: {e} | rc={r.returncode} | {r.stderr[-300:]}"
+        hata = f"{MODEL}: {type(e).__name__}: {e}"
         c.execute("INSERT INTO oneriler(kurulum, uretildi, son_seq, veri, sure_sn, hata) VALUES(?,?,?,?,?,?) "
                   "ON CONFLICT(kurulum) DO UPDATE SET hata=excluded.hata, sure_sn=excluded.sure_sn",
                   (kur, 0, 0, "{}", sure, hata[:1000]))
@@ -286,7 +315,7 @@ def uret(c, kur, son_seq):
               "veri=excluded.veri, sure_sn=excluded.sure_sn, hata=NULL",
               (kur, now, son_seq, json.dumps(veri, ensure_ascii=False), sure))
     c.commit()
-    print(f"{kur[:8]}: {len(veri['mixler'])} mix, {len(veri['bolumler'])} bölüm, {sure:.0f} sn")
+    print(f"{kur[:8]}: {len(veri['mixler'])} mix, {len(veri['bolumler'])} bölüm, {sure:.0f} sn ({MODEL})")
     return True
 
 
